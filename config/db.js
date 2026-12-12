@@ -1,7 +1,10 @@
 const sqlite3 = require('sqlite3').verbose();
+const os = require('os');
 const path = require('path');
 
-const dbPath = path.resolve(__dirname, '../database.sqlite');
+// Vercel's app directory is read-only, so there the database lives in the temp folder (it does not persist across cold starts).
+const dbPath = process.env.DATABASE_PATH
+  || (process.env.VERCEL ? path.join(os.tmpdir(), 'database.sqlite') : path.resolve(__dirname, '../database.sqlite'));
 const db = new sqlite3.Database(dbPath, (err) => {
   if (err) {
     console.error('Error opening SQLite database:', err.message);
