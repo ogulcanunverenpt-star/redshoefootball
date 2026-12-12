@@ -3,13 +3,23 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 const gltfLoader = new GLTFLoader();
+const PLAYER_HEIGHT = 1.85;
+// Clip names inside gdbot.glb
+const CLIP = {
+  idle: "Idle",
+  walk: "walk",
+  run: "run",
+  kick: "simple_punch",
+};
 let cachedGltf: { scene: THREE.Group; animations: THREE.AnimationClip[] } | null = null;
 
 export class Player extends THREE.Group {
   team: number;
+  kit: string;
   username: string;
   nameTagElement: HTMLDivElement;
-
+  controlMarker: THREE.Mesh;
+  isControlled = false;
   mixer: THREE.AnimationMixer | null = null;
   actions: { [key: string]: THREE.AnimationAction } = {};
   currentAction: THREE.AnimationAction | null = null;
@@ -22,10 +32,11 @@ export class Player extends THREE.Group {
   isKicking = false;
   kickTimer = 0;
 
-  constructor(team: number, username: string = "Player") {
+  constructor(team: number, username: string = "Player", kit: string = "") {
     super();
     this.team = team;
     this.username = username;
+    this.kit = kit;
 
     // Create 3D HTML Name Tag element above player head
     this.nameTagElement = document.createElement("div");
@@ -33,6 +44,7 @@ export class Player extends THREE.Group {
     this.nameTagElement.textContent = username;
     this.nameTagElement.style.cssText = `
       position: absolute;
+      display: none;
       transform: translate(-50%, -100%);
       color: #ffffff;
       background: rgba(0, 0, 0, 0.7);
@@ -49,54 +61,63 @@ export class Player extends THREE.Group {
     `;
     document.body.appendChild(this.nameTagElement);
 
-    // Create procedural fallback character
-    const fallbackGroup = this.createProceduralRiggedPlayer(team);
+    // Red ring under the feet, shown only for the player this client currently controls.
+    this.controlMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.6, 32),
+      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+    );
+    this.controlMarker.rotation.x = -Math.PI / 2;
+    this.controlMarker.position.y = 0.03;
+    this.controlMarker.visible = false;
+    this.add(this.controlMarker);
+    const fallbackGroup = this.createProceduralRiggedPlayer(team, kit);
     this.head = fallbackGroup.getObjectByName("head") || fallbackGroup;
     this.body = fallbackGroup.getObjectByName("body") || fallbackGroup;
     this.add(fallbackGroup);
 
-    // Load single gdbot.glb model for all players
-    const loadGDbotModel = (gltfData: { scene: THREE.Group; animations: THREE.AnimationClip[] }) => {
+    // Load the robot model (gdbot.glb) with its own clips
+    const loadPlayerModel = (gltfData: { scene: THREE.Group; animations: THREE.AnimationClip[] }) => {
       this.remove(fallbackGroup);
 
       // Clone skeleton & scene so each player moves independently
       const clonedScene = SkeletonUtils.clone(gltfData.scene) as THREE.Group;
-      clonedScene.scale.set(0.85, 0.85, 0.85);
-      clonedScene.position.y = 0;
 
-      // Tint materials based on Team Color (Team 0: Red, Team 1: Blue)
-      const teamColor = team === 0 ? 0xff1122 : 0x0055ff;
+      // Scale so the model is PLAYER_HEIGHT tall, then rest its feet on the ground
+      const box = new THREE.Box3().setFromObject(clonedScene);
+      const height = box.max.y - box.min.y;
+      const scale = height > 0 ? PLAYER_HEIGHT / height : 1;
+      clonedScene.scale.setScalar(scale);
+      clonedScene.position.y = -box.min.y * scale;
+
       clonedScene.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-
-          if (mesh.material) {
-            mesh.material = (mesh.material as THREE.Material).clone();
-            const mat = mesh.material as THREE.MeshStandardMaterial;
-            if (mat.color) {
-              mat.color.setHex(teamColor);
-            }
+          child.castShadow = true;
+          child.receiveShadow = true;
+          // Clone materials first: clones share the source material, so tinting it would recolour every player.
+          if (kit) {
+            const tint = (m: THREE.Material) => {
+              const copy = m.clone() as THREE.MeshStandardMaterial;
+              if (copy.color) copy.color.set(kit);
+              return copy;
+            };
+            mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material);
           }
         }
       });
 
       this.add(clonedScene);
 
-      // Setup Animation Mixer & Actions from gdbot.glb clips ('Idle', 'run', 'jump', 'simple_punch')
       if (gltfData.animations && gltfData.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(clonedScene);
 
         gltfData.animations.forEach((clip) => {
           if (this.mixer) {
-            const name = clip.name.toLowerCase();
-            this.actions[name] = this.mixer.clipAction(clip);
+            this.actions[clip.name] = this.mixer.clipAction(clip);
           }
         });
 
-        // Set default idle
-        const idleAction = this.actions["idle"] || Object.values(this.actions)[0];
+        const idleAction = this.actions[CLIP.idle] || Object.values(this.actions)[0];
         if (idleAction) {
           idleAction.play();
           this.currentAction = idleAction;
@@ -105,23 +126,19 @@ export class Player extends THREE.Group {
     };
 
     if (cachedGltf) {
-      loadGDbotModel(cachedGltf);
+      loadPlayerModel(cachedGltf);
     } else {
-      const gdbotUrl = window.location.origin + "/gdbot.glb";
+      const playerUrl = window.location.origin + "/gdbot.glb";
       gltfLoader.load(
-        gdbotUrl,
+        playerUrl,
         (gltf) => {
-          console.log("gdbot.glb 3D model loaded successfully from:", gdbotUrl);
+          console.log("gdbot.glb loaded from:", playerUrl);
           cachedGltf = { scene: gltf.scene, animations: gltf.animations };
-          loadGDbotModel(cachedGltf);
+          loadPlayerModel(cachedGltf);
         },
         undefined,
         (err) => {
-          console.warn("gdbot.glb load fallback, trying relative path gdbot.glb:", err);
-          gltfLoader.load("gdbot.glb", (gltf) => {
-            cachedGltf = { scene: gltf.scene, animations: gltf.animations };
-            loadGDbotModel(cachedGltf);
-          });
+          console.warn("gdbot.glb load failed, keeping procedural player:", err);
         }
       );
     }
@@ -154,7 +171,8 @@ export class Player extends THREE.Group {
     const x = (tempVector.x * 0.5 + 0.5) * window.innerWidth;
     const y = (-(tempVector.y * 0.5) + 0.5) * window.innerHeight;
 
-    if (tempVector.z < 1) {
+    // Name tags are shown only for the controlled player.
+    if (this.isControlled && tempVector.z < 1) {
       this.nameTagElement.style.display = "block";
       this.nameTagElement.style.left = `${x}px`;
       this.nameTagElement.style.top = `${y}px`;
@@ -163,15 +181,24 @@ export class Player extends THREE.Group {
     }
   }
 
+  setControlled(on: boolean) {
+    if (this.isControlled === on) return;
+    this.isControlled = on;
+    this.controlMarker.visible = on;
+    this.nameTagElement.style.display = on ? "block" : "none";
+    this.nameTagElement.style.borderColor = on ? "#ef4444" : "transparent";
+    this.nameTagElement.style.boxShadow = on ? "0 0 12px #ef4444" : "none";
+  }
+
   dispose() {
     if (this.nameTagElement && this.nameTagElement.parentNode) {
       this.nameTagElement.parentNode.removeChild(this.nameTagElement);
     }
   }
 
-  createProceduralRiggedPlayer(team: number): THREE.Group {
+  createProceduralRiggedPlayer(team: number, kit: string = ""): THREE.Group {
     const group = new THREE.Group();
-    const teamColor = team === 0 ? 0xff0022 : 0x0044ff;
+    const teamColor = kit ? new THREE.Color(kit).getHex() : team === 0 ? 0xff0022 : 0x0044ff;
     const mat = new THREE.MeshStandardMaterial({ color: teamColor, roughness: 0.6 });
     const shortsMat = new THREE.MeshStandardMaterial({ color: team === 0 ? 0x220000 : 0x000033, roughness: 0.6 });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xd2a17f, roughness: 0.8 });
@@ -227,7 +254,7 @@ export class Player extends THREE.Group {
     this.isKicking = true;
     this.kickTimer = 0;
 
-    const kickAction = this.actions["simple_punch"] || this.actions["kick"] || this.actions["shoot"];
+    const kickAction = this.actions[CLIP.kick];
     if (kickAction && this.mixer) {
       if (this.currentAction) this.currentAction.stop();
       kickAction.reset().setLoop(THREE.LoopOnce, 1).play();
@@ -246,16 +273,24 @@ export class Player extends THREE.Group {
     this.currentAction = newAction;
   }
 
-  updateAnimation(delta: number, isMoving: boolean) {
+  // Turns the model towards `yaw` at a fixed rate, taking the shortest way round.
+  faceTowards(yaw: number, delta: number) {
+    const diff = Math.atan2(Math.sin(yaw - this.rotation.y), Math.cos(yaw - this.rotation.y));
+    this.rotation.y += diff * Math.min(1, delta * 12);
+  }
+
+  updateAnimation(delta: number, isMoving: boolean, isSprinting = false) {
     if (this.mixer) {
       this.mixer.update(delta);
 
       if (!this.isKicking) {
-        const runAction = this.actions["run"] || this.actions["walk"];
-        const idleAction = this.actions["idle"];
+        const moveAction = isSprinting
+          ? this.actions[CLIP.run] || this.actions[CLIP.walk]
+          : this.actions[CLIP.walk] || this.actions[CLIP.run];
+        const idleAction = this.actions[CLIP.idle];
 
-        if (isMoving && runAction) {
-          this.switchAction(runAction);
+        if (isMoving && moveAction) {
+          this.switchAction(moveAction);
         } else if (!isMoving && idleAction) {
           this.switchAction(idleAction);
         }

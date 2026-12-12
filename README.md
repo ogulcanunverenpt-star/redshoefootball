@@ -1,6 +1,22 @@
-# Node Passport Login
+# RedShoe Football
 
-A simple Node.js authentication starter built with Express, Passport, MongoDB, Mongoose, EJS, and Bootstrap.
+Browser 3D football (Three.js client in `redshoeson/`) with a JWT-authenticated REST API, a Socket.IO lobby and 1v1 invites, and PeerJS video rooms.
+
+## Build and run
+
+```bash
+npm install          # also installs redshoeson/ and builds dist/
+npm run build        # rebuilds dist/ (public/ -> dist/, redshoeson -> dist/game/)
+npm start            # serves dist/ and the API on PORT (default 4000)
+```
+
+Everything the browser needs lives in `dist/`: the pages (`/`, `/login.html`, `/lobby.html`, `/meet.html`), the game at `/game/`, and the API under `/api/*`.
+
+For Android (Capacitor), `capacitor.config.ts` uses `dist/` as `webDir`. The native app calls the API at `apiBase` (localStorage), defaulting to `https://gamebler.xyz`.
+
+## Older notes (outdated)
+
+The text below predates the JWT/dist conversion and is kept for reference only.
 
 This project demonstrates:
 

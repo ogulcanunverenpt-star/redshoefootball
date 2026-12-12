@@ -1,5 +1,5 @@
 // Socket.IO configuration compatible with ngrok / HTTPS / proxies
-const socket = io({
+const socket = io(window.API_BASE, {
     transports: ['polling', 'websocket'],
     extraHeaders: {
         "ngrok-skip-browser-warning": "true"
@@ -9,9 +9,8 @@ const socket = io({
 let peer = null;
 let myPeerId = null;
 
-// Extract nickname from URL parameter, localStorage or default
-const urlParams = new URLSearchParams(window.location.search);
-const userNickname = urlParams.get('nickname') || localStorage.getItem('userNickname') || (typeof defaultNickname !== 'undefined' ? defaultNickname : 'Kullanıcı');
+// Display name from settings (set by room.html); localStorage is the fallback.
+const userNickname = (typeof defaultNickname !== 'undefined' && defaultNickname) || localStorage.getItem('userNickname') || 'Kullanıcı';
 
 let myVideoStream = null;
 let userRole = 'listener'; // 'speaker' or 'listener'
@@ -129,11 +128,13 @@ function showMediaAlert(text, type) {
 }
 
 function initPeerJS() {
-    const isHttps = location.protocol === 'https:';
-    const peerPort = location.port ? parseInt(location.port) : (isHttps ? 443 : 80);
+    // PeerJS signalling lives on the API server (same host as Socket.IO).
+    const apiUrl = new URL(window.API_BASE);
+    const isHttps = apiUrl.protocol === 'https:';
+    const peerPort = apiUrl.port ? parseInt(apiUrl.port) : (isHttps ? 443 : 80);
 
     peer = new Peer(undefined, {
-        host: location.hostname,
+        host: apiUrl.hostname,
         port: peerPort,
         path: '/peerjs',
         secure: isHttps
@@ -202,6 +203,17 @@ socket.on('roomParticipants', participants => {
     renderParticipantsList(participants);
 
     if (!participants) return;
+
+    // Drop cards for people who are no longer in the room (missed userDisconnect, or a stale card).
+    const presentIds = new Set(participants.map(p => p.peerId).filter(Boolean));
+    for (const peerId of Array.from(participantCards.keys())) {
+        if (peerId !== myPeerId && !presentIds.has(peerId)) {
+            if (peerCalls.has(peerId)) {
+                try { peerCalls.get(peerId).close(); } catch (e) {}
+            }
+            removeParticipantCard(peerId);
+        }
+    }
 
     participants.forEach(p => {
         if (!p.peerId || p.peerId === myPeerId) return;
@@ -469,7 +481,7 @@ function getOrCreateParticipantCard(peerId, nickname, role, isSelf = false) {
     if (!grid) return null;
 
     const wrapperEl = document.createElement('div');
-    wrapperEl.className = 'col-md-6 col-lg-4 video-card-wrapper';
+    wrapperEl.className = 'col-12 col-md-6 col-lg-4 video-card-wrapper';
     wrapperEl.id = `card-wrapper-${peerId}`;
 
     const cardEl = document.createElement('div');
@@ -578,6 +590,28 @@ function removeParticipantCard(peerId) {
         if (typeof resizeVideos === 'function') {
             try { resizeVideos(); } catch(e) {}
         }
+    }
+}
+
+// Leaves the room explicitly: tells the server and other members, closes media, then returns to the directory.
+function leaveRoom() {
+    let navigated = false;
+    const go = () => {
+        if (navigated) return;
+        navigated = true;
+        location.href = 'meet.html';
+    };
+    socket.emit('leaveRoom', go);
+    setTimeout(go, 800);
+    peerCalls.forEach(call => { try { call.close(); } catch (e) {} });
+    peerCalls.clear();
+    if (peer) {
+        try { peer.destroy(); } catch (e) {}
+        peer = null;
+    }
+    if (myVideoStream) {
+        myVideoStream.getTracks().forEach(track => track.stop());
+        myVideoStream = null;
     }
 }
 

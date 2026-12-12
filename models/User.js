@@ -4,6 +4,7 @@ class User {
   constructor(data = {}) {
     this.id = data.id || data._id;
     this.name = data.name;
+    this.displayName = data.display_name || data.displayName || null;
     this.email = data.email;
     this.password = data.password;
     this.date = data.date || new Date();
@@ -48,8 +49,8 @@ class User {
     return new Promise((resolve, reject) => {
       if (this.id) {
         db.run(
-          'UPDATE users SET name = ?, email = ?, password = ? WHERE id = ?',
-          [this.name, this.email, this.password, this.id],
+          'UPDATE users SET name = ?, email = ?, password = ?, display_name = ? WHERE id = ?',
+          [this.name, this.email, this.password, this.displayName, this.id],
           function(err) {
             if (err) return reject(err);
             resolve(this);
@@ -58,8 +59,8 @@ class User {
       } else {
         const self = this;
         db.run(
-          'INSERT INTO users (name, email, password) VALUES (?, ?, ?)',
-          [this.name, this.email, this.password],
+          'INSERT INTO users (name, email, password, display_name) VALUES (?, ?, ?, ?)',
+          [this.name, this.email, this.password, this.displayName],
           function(err) {
             if (err) return reject(err);
             self.id = this.lastID;

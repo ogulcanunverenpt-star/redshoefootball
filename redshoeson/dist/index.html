@@ -175,39 +175,6 @@
         pointer-events: auto;
       }
 
-      #camera-joystick-container {
-        position: relative;
-        width: 110px;
-        height: 110px;
-        pointer-events: auto;
-        touch-action: none;
-      }
-
-      #camera-joystick-base {
-        width: 100px;
-        height: 100px;
-        border-radius: 50%;
-        background: rgba(255, 255, 255, 0.18);
-        border: 2px solid rgba(255, 255, 0, 0.7);
-        box-shadow: 0 0 12px rgba(255, 255, 0, 0.5);
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        backdrop-filter: blur(4px);
-      }
-
-      #camera-joystick-thumb {
-        width: 42px;
-        height: 42px;
-        border-radius: 50%;
-        background: rgba(255, 235, 0, 0.85);
-        border: 2px solid #ffffff;
-        box-shadow: 0 0 10px rgba(255, 235, 0, 0.8);
-        position: absolute;
-        transition: transform 0.04s ease-out;
-      }
-
       #ps-button-diamond {
         position: relative;
         width: 140px;
@@ -261,6 +228,25 @@
         background: rgba(0, 140, 255, 0.9);
       }
 
+      .sprint-btn {
+        padding: 10px 26px;
+        border-radius: 10px;
+        border: 2px solid #ffff00;
+        background: rgba(11, 15, 25, 0.85);
+        color: #ffff00;
+        font-family: "Inter", sans-serif;
+        font-weight: bold;
+        font-size: 16px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.6);
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      .sprint-btn:active {
+        background: rgba(255, 255, 0, 0.35);
+      }
+
       .ps-square {
         top: 46px;
         left: 0;
@@ -272,7 +258,7 @@
         opacity: 0.8;
       }
     </style>
-    <script type="module" crossorigin src="./assets/index.f549ab2d.js"></script>
+    <script type="module" crossorigin src="./assets/index.25eb9fe4.js"></script>
   </head>
   <body>
     <!-- Glassmorphism Auth & Decentralized Node Hub Modal -->
@@ -313,11 +299,6 @@
         <span id="game-mic-status">Sesi Kapat</span>
       </button>
 
-      <button id="game-screenshare-btn" onclick="startPeerScreenShare()" style="padding:10px 18px; background:rgba(11, 15, 25, 0.85); color:#00ff9b; border:2px solid #00ff9b; border-radius:8px; font-family:'Inter',sans-serif; font-weight:bold; cursor:pointer; display:none; align-items:center; gap:8px; backdrop-filter:blur(6px);">
-        <i class="fas fa-desktop"></i>
-        <span>Ekran Paylaşımı</span>
-      </button>
-
       <a href="/meet" style="padding:10px 18px; background:rgba(11, 15, 25, 0.85); color:#3b82f6; border:2px solid #3b82f6; border-radius:8px; font-family:'Inter',sans-serif; font-weight:bold; text-decoration:none; display:flex; align-items:center; gap:8px; backdrop-filter:blur(6px);">
         <i class="fas fa-video"></i>
         <span>Lobiye Dön</span>
@@ -351,12 +332,6 @@
       </div>
 
       <div id="right-controls-cluster">
-        <div id="camera-joystick-container">
-          <div id="camera-joystick-base">
-            <div id="camera-joystick-thumb"></div>
-          </div>
-        </div>
-
         <div id="ps-button-diamond">
           <button id="btn-triangle" class="ps-btn ps-triangle">
             Δ
@@ -375,6 +350,7 @@
             <span>ORTA</span>
           </button>
         </div>
+        <button id="btn-sprint" class="sprint-btn">KOŞ</button>
       </div>
     </div>
   </body>

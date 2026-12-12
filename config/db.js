@@ -20,6 +20,8 @@ db.serialize(() => {
       date DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
+  // Existing databases predate display_name; the error for an existing column is expected and ignored.
+  db.run('ALTER TABLE users ADD COLUMN display_name TEXT', () => {});
 
   db.run(`
     CREATE TABLE IF NOT EXISTS rooms (

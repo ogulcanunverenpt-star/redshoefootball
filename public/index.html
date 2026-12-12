@@ -2,16 +2,34 @@
 <html lang="tr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>VideoMeet 3D Futbol</title>
-    <script>
-      // Automatically redirect straight to /meet without any host selection prompt
-      window.location.href = '/meet';
-    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Red Shoe Football</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="purple-noir.css" />
+    <script src="js/config.js"></script>
+    <script src="js/api.js"></script>
   </head>
-  <body style="background:#0b0f19; color:#00ff9b; height:100vh; display:flex; align-items:center; justify-content:center; font-family:system-ui, sans-serif; margin:0;">
-    <div style="text-align:center;">
-      <h2 style="color:#00ff9b;">⚽ 3D Metaverse Yükleniyor...</h2>
-    </div>
+  <body class="pn-page">
+    <header class="pn-topbar">
+      <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h1 class="pn-title mb-0"><i class="fas fa-futbol me-2"></i>Red Shoe Football</h1>
+        <div class="d-flex gap-2">
+          <a href="login.html" class="btn pn-btn-ghost">Giriş Yap</a>
+          <a href="register.html" class="btn pn-btn">Kayıt Ol</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container py-5">
+      <div class="pn-card p-5 text-center">
+        <h2 class="display-5 fw-black mb-3 pn-title">3D Stadyumda 1v1 Maç</h2>
+        <p class="pn-subtitle mb-4">Lobiden rakibini davet et, maça gir, sesli görüşmede konuş.</p>
+        <div class="d-flex flex-wrap justify-content-center gap-3">
+          <a href="login.html" class="btn pn-btn btn-lg"><i class="fas fa-right-to-bracket me-2"></i>Giriş Yap</a>
+          <a href="register.html" class="btn pn-btn-ghost btn-lg"><i class="fas fa-user-plus me-2"></i>Kayıt Ol</a>
+        </div>
+      </div>
+    </main>
   </body>
 </html>

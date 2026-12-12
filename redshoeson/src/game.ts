@@ -1,6 +1,4 @@
 import * as THREE from "three";
-import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls";
-import { CSS3DRenderer, CSS3DObject } from "three/examples/jsm/renderers/CSS3DRenderer.js";
 import { Ball } from "./ball";
 import { Quaternion } from "./main";
 import { CustomMap } from "./map";
@@ -9,71 +7,80 @@ import { Player } from "./player";
 export type Position = { x: number; y: number; z: number };
 
 export type Players = {
-  [key: string]: { position: Position; looking: Quaternion; team: number; username?: string };
+  [key: string]: {
+    position: Position;
+    looking: Quaternion;
+    facing?: Quaternion;
+    team: number;
+    username?: string;
+    sprinting?: boolean;
+    kit?: string;
+    isKeeper?: boolean;
+    controlledBy?: string | null;
+  };
 };
+
+// Broadcast camera from League-Soccer (Match::UpdateIngameCamera, camMethod 1) with its default settings.
+// League-Soccer is Z-up (x = length, y = width, z = height); three.js is Y-up, so see toLeagueSoccer.
+const BROADCAST_FOV = 21.5;
+const BROADCAST_FOLLOW = { x: 0.85, y: 0.75, z: 0.2 };
+// Zoomed out 1.35x from the League-Soccer defaults so the whole pitch width fits on screen.
+const BROADCAST_OFFSET = { x: 0, y: -78.2, z: 39.2 };
+const BROADCAST_MAX_LENGTH = 90.6;
+const BROADCAST_MAX_WIDTH = 24.9;
+const FOCUS_HISTORY = 150;
+
+// Converts a three.js point to League-Soccer axes. three.z is the pitch length, three.x the width and three.y the height.
+const toLeagueSoccer = (x: number, y: number, z: number) => ({ x: z, y: x, z: y });
 
 export class Game {
   clock = new THREE.Clock();
   scene = new THREE.Scene();
   renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-  cssRenderer: CSS3DRenderer | null = null;
-  billboardObjects: CSS3DObject[] = [];
-  billboardIframes: HTMLIFrameElement[] = [];
 
   camera: THREE.PerspectiveCamera;
-  controls: PointerLockControls;
+  focusHistory: { x: number; y: number; z: number }[] = [];
+  ballHolderId: string | null = null;
   ball = new Ball();
   trajectoryLine: THREE.Line | null = null;
 
   id: string;
+  // Roster key of the body this client's socket controls (null while spectating).
+  controlKey: string | null = null;
   players: Players;
   map: CustomMap;
   playerObjects: { [key: string]: Player } = {};
 
-  portal1Triggered = false;
-  portal2Triggered = false;
-
   constructor(
     id: string,
-    players: Players,
-    setRotation: (rotation: Quaternion) => void
+    players: Players
   ) {
     this.id = id;
     this.players = players;
 
-    Object.entries(players).forEach(([id, { position, team, username }]) => {
-      this.playerJoined(id, position, team, username);
+    Object.entries(players).forEach(([id, { position, team, username, kit }]) => {
+      this.playerJoined(id, position, team, username, kit);
     });
 
     this.map = new CustomMap({ x: 0, y: 0, z: 0 });
 
     this.camera = new THREE.PerspectiveCamera(
-      90,
+      BROADCAST_FOV,
       window.innerWidth / window.innerHeight,
       0.1,
       1000
     );
-
-    this.controls = new PointerLockControls(this.camera, document.body);
 
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     document.body.appendChild(this.renderer.domElement);
 
-    // Setup 2 Large CSS3DRenderer Billboards (PatronTV / ScreenShare & Live Chat)
-    this.setupCSS3DBillboard();
-
-    // Create 3D Portals under Billboards inside playable pitch boundary
-    this.create3DPortals();
-
-    this.controls.addEventListener("change", () => {
-      setRotation({
-        x: this.camera.quaternion.x,
-        y: this.camera.quaternion.y,
-        z: this.camera.quaternion.z,
-        w: this.camera.quaternion.w,
-      });
+    // Keep the view filling the screen when the phone rotates or the window is resized.
+    window.addEventListener("resize", () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
     const loader = new THREE.TextureLoader();
@@ -91,124 +98,6 @@ export class Game {
     this.createTrajectoryLine();
 
     this.animate();
-  }
-
-  setupCSS3DBillboard() {
-    this.cssRenderer = new CSS3DRenderer();
-    this.cssRenderer.setSize(window.innerWidth, window.innerHeight);
-    this.cssRenderer.domElement.style.position = "absolute";
-    this.cssRenderer.domElement.style.top = "0";
-    this.cssRenderer.domElement.style.left = "0";
-    this.cssRenderer.domElement.style.pointerEvents.toString();
-    document.body.appendChild(this.cssRenderer.domElement);
-
-    // 2 Large Billboards Side-by-Side: Left (PatronTV / ScreenShare), Right (Live Chat)
-    const billboardConfigs = [
-      { x: -10.5, y: 7.5, z: -23, ry: 0, url: "https://patroncanli.cfd/ch.html?id=patron" },
-      { x: 10.5, y: 7.5, z: -23, ry: 0, url: "/game-chat.html" }
-    ];
-
-    billboardConfigs.forEach((config) => {
-      const iframe = document.createElement("iframe");
-      iframe.src = config.url;
-      iframe.style.width = "950px";
-      iframe.style.height = "550px";
-      iframe.style.border = "4px solid #00ff9b";
-      iframe.style.borderRadius = "12px";
-      iframe.style.backgroundColor = "#0b0f19";
-
-      this.billboardIframes.push(iframe);
-
-      const cssObj = new CSS3DObject(iframe);
-      cssObj.position.set(config.x, config.y, config.z);
-      cssObj.rotation.y = config.ry;
-      cssObj.scale.set(0.018, 0.018, 0.018);
-      this.scene.add(cssObj);
-      this.billboardObjects.push(cssObj);
-    });
-  }
-
-  setBillboardElement(index: number, element: HTMLElement) {
-    if (this.billboardObjects[index]) {
-      this.scene.remove(this.billboardObjects[index]);
-    }
-
-    element.style.width = "950px";
-    element.style.height = "550px";
-    element.style.border = "4px solid #00ff9b";
-    element.style.borderRadius = "12px";
-    element.style.backgroundColor = "#0b0f19";
-    element.style.objectFit = "cover";
-
-    const cssObj = new CSS3DObject(element);
-    const x = index === 0 ? -10.5 : 10.5;
-    cssObj.position.set(x, 7.5, -23);
-    cssObj.scale.set(0.018, 0.018, 0.018);
-    this.scene.add(cssObj);
-    this.billboardObjects[index] = cssObj;
-  }
-
-  create3DPortals() {
-    // Portal 1 (Left - Screen Share Portal positioned at z = -17.5 well inside pitch boundary)
-    const portal1Geo = new THREE.CylinderGeometry(2.5, 2.5, 0.15, 32);
-    const portal1Mat = new THREE.MeshStandardMaterial({
-      color: 0x00ff9b,
-      emissive: 0x00ff9b,
-      emissiveIntensity: 0.9,
-      transparent: true,
-      opacity: 0.85
-    });
-    const portal1Mesh = new THREE.Mesh(portal1Geo, portal1Mat);
-    portal1Mesh.position.set(-9.0, 0.08, -17.5);
-    this.scene.add(portal1Mesh);
-
-    // Portal 2 (Right - Chat Activation Portal positioned at z = -17.5)
-    const portal2Geo = new THREE.CylinderGeometry(2.5, 2.5, 0.15, 32);
-    const portal2Mat = new THREE.MeshStandardMaterial({
-      color: 0x3b82f6,
-      emissive: 0x3b82f6,
-      emissiveIntensity: 0.9,
-      transparent: true,
-      opacity: 0.85
-    });
-    const portal2Mesh = new THREE.Mesh(portal2Geo, portal2Mat);
-    portal2Mesh.position.set(9.0, 0.08, -17.5);
-    this.scene.add(portal2Mesh);
-  }
-
-  checkPortals() {
-    if (!this.players[this.id]) return;
-    const playerPos = this.players[this.id].position;
-
-    // Portal 1 (Left - Screen Share Portal)
-    const distP1 = Math.hypot(playerPos.x - (-9.0), playerPos.z - (-17.5));
-    if (distP1 < 3.2 && !this.portal1Triggered) {
-      this.portal1Triggered = true;
-      console.log("[Portal 1] Screen Share Triggered via 3D Portal!");
-      if (typeof (window as any).startPeerScreenShare === 'function') {
-        (window as any).startPeerScreenShare();
-      }
-    } else if (distP1 >= 4.0) {
-      this.portal1Triggered = false;
-    }
-
-    // Portal 2 (Right - Chat Activation Portal)
-    const distP2 = Math.hypot(playerPos.x - 9.0, playerPos.z - (-17.5));
-    if (distP2 < 3.2 && !this.portal2Triggered) {
-      this.portal2Triggered = true;
-      console.log("[Portal 2] Chat Portal Triggered!");
-      if (this.billboardIframes[1]) {
-        this.billboardIframes[1].focus();
-      }
-    } else if (distP2 >= 4.0) {
-      this.portal2Triggered = false;
-    }
-  }
-
-  updateBillboardUrl(index: number, url: string) {
-    if (this.billboardIframes[index] && url) {
-      this.billboardIframes[index].src = url;
-    }
   }
 
   createTrajectoryLine() {
@@ -258,8 +147,10 @@ export class Game {
       upSpeed = 0.5;
     }
 
-    const direction = new THREE.Vector3();
-    this.camera.getWorldDirection(direction);
+    // Kicks go where the player is running (facing), so the preview follows that rather than the camera-relative input frame.
+    const look = this.controlKey ? (this.players[this.controlKey]?.facing ?? this.players[this.controlKey]?.looking) : undefined;
+    const direction = new THREE.Vector3(0, 0, -1);
+    if (look) direction.applyQuaternion(new THREE.Quaternion(look.x, look.y, look.z, look.w));
     direction.y = 0;
     direction.normalize();
 
@@ -293,14 +184,12 @@ export class Game {
     if (this.trajectoryLine) this.trajectoryLine.visible = false;
   }
 
-  playerJoined = (id: string, { x, y, z }: Position, team: number, username: string = "Player") => {
-    if (id !== this.id) {
-      this.playerLeft(id);
-      const player = new Player(team, username);
-      player.position.set(x, y, z);
-      this.scene.add(player);
-      this.playerObjects[id] = player;
-    }
+  playerJoined = (id: string, { x, y, z }: Position, team: number, username: string = "Player", kit: string = "") => {
+    this.playerLeft(id);
+    const player = new Player(team, username, kit);
+    player.position.set(x, y, z);
+    this.scene.add(player);
+    this.playerObjects[id] = player;
   };
 
   playerLeft = (id: string) => {
@@ -315,8 +204,8 @@ export class Game {
     Object.keys(this.playerObjects).forEach((playerId) => this.playerLeft(playerId));
     this.id = id;
     this.players = players;
-    Object.entries(players).forEach(([playerId, { position, team, username }]) => {
-      this.playerJoined(playerId, position, team, username);
+    Object.entries(players).forEach(([playerId, { position, team, username, kit }]) => {
+      this.playerJoined(playerId, position, team, username, kit);
     });
   }
 
@@ -341,50 +230,106 @@ export class Game {
     ball: {
       position: Position;
       attached: null | { id: string; offset: Position };
+      orientation: { x: number; y: number; z: number; w: number };
     }
   ) => {
     const delta = 0.016;
     this.players = players;
+    this.ballHolderId = ball.attached ? ball.attached.id : null;
+    this.controlKey = Object.keys(players).find((k) => players[k].controlledBy === this.id) ?? null;
 
     Object.entries(players).forEach(([id, data]: [string, any]) => {
-      const { position, looking, username } = data;
-      const q = new THREE.Quaternion(looking.x, looking.y, looking.z, looking.w);
+      const { position, looking, facing, username } = data;
+      // Models turn to the run direction; `looking` is only the camera-relative input frame.
+      const orient = facing ?? looking;
+      const q = new THREE.Quaternion(orient.x, orient.y, orient.z, orient.w);
 
-      if (id === this.id) {
-        this.camera.position.set(position.x, position.y + 1.8, position.z);
-        this.camera.quaternion.copy(q);
-      } else {
-        if (!this.playerObjects[id]) {
-          this.playerJoined(id, position, data.team, username || "Player");
-        }
-        const prevPos = this.playerObjects[id].position.clone();
-        this.playerObjects[id].position.set(position.x, position.y, position.z);
-
-        const euler = new THREE.Euler().setFromQuaternion(q, "YXZ");
-        this.playerObjects[id].rotation.y = euler.y + Math.PI;
-
-        const distMoved = prevPos.distanceTo(this.playerObjects[id].position);
-        const isMoving = distMoved > 0.01;
-        this.playerObjects[id].updateAnimation(delta, isMoving);
+      if (!this.playerObjects[id]) {
+        this.playerJoined(id, position, data.team, username || "Player", data.kit);
       }
+      const player = this.playerObjects[id];
+      player.setControlled(id === this.controlKey);
+      const prevPos = player.position.clone();
+      player.position.set(position.x, position.y, position.z);
+
+      const euler = new THREE.Euler().setFromQuaternion(q, "YXZ");
+      const lookYaw = euler.y + Math.PI;
+
+      const distMoved = prevPos.distanceTo(player.position);
+      const isMoving = distMoved > 0.01;
+      // While running the model turns to the running direction; otherwise it faces the camera look.
+      const moveYaw = Math.atan2(player.position.x - prevPos.x, player.position.z - prevPos.z);
+      player.faceTowards(isMoving ? moveYaw : lookYaw, delta);
+      player.updateAnimation(delta, isMoving, !!data.sprinting);
     });
 
     Object.values(this.playerObjects).forEach((player) => {
       player.updateNameTagPosition(this.camera);
     });
 
-    this.checkPortals();
     this.ball.position.set(ball.position.x, ball.position.y, ball.position.z);
+    const o = ball.orientation;
+    this.ball.quaternion.set(o.x, o.y, o.z, o.w);
   };
+
+  // Smooths the camera focus over the last FOCUS_HISTORY frames, as in League-Soccer's camera.
+  smoothFocus(focus: { x: number; y: number; z: number }) {
+    this.focusHistory.unshift(focus);
+    if (this.focusHistory.length > FOCUS_HISTORY) this.focusHistory.pop();
+
+    const sum = { x: 0, y: 0, z: 0 };
+    let weightSum = 0;
+    this.focusHistory.forEach((p, i) => {
+      const t = i / FOCUS_HISTORY;
+      const weight = (Math.sin((t - 0.3) * 1.4 * Math.PI) * 0.5 + 0.5) * Math.pow(1 - t, 0.3);
+      sum.x += p.x * weight;
+      sum.y += p.y * weight;
+      sum.z += p.z * weight;
+      weightSum += weight;
+    });
+    return { x: sum.x / weightSum, y: sum.y / weightSum, z: sum.z / weightSum };
+  }
+
+  updateBroadcastCamera() {
+    // The camera follows the ball only. Ball height is scaled by 0.1 as in League-Soccer.
+    const ballPos = this.ball.position;
+    const b = toLeagueSoccer(ballPos.x, ballPos.y * 0.1, ballPos.z);
+
+    const smoothed = this.smoothFocus(b);
+    const look = {
+      x: THREE.MathUtils.clamp(smoothed.x, -BROADCAST_MAX_LENGTH, BROADCAST_MAX_LENGTH),
+      y: THREE.MathUtils.clamp(smoothed.y, -BROADCAST_MAX_WIDTH, BROADCAST_MAX_WIDTH),
+      z: smoothed.z,
+    };
+    const cam = {
+      x: BROADCAST_OFFSET.x + BROADCAST_FOLLOW.x * look.x,
+      y: BROADCAST_OFFSET.y + BROADCAST_FOLLOW.y * look.y,
+      z: BROADCAST_OFFSET.z + BROADCAST_FOLLOW.z * look.z,
+    };
+
+    // Inverse of toLeagueSoccer: League-Soccer (x, y, z) -> three (y, z, x).
+    this.camera.position.set(cam.y, cam.z, cam.x);
+    this.camera.lookAt(look.y, look.z, look.x);
+  }
+
+  // Rotation that maps the default facing (-z) onto the camera's horizontal forward direction.
+  // Movement input is rotated by this, so Up moves away from the camera and Left moves screen-left.
+  getCameraLookQuaternion(): Quaternion {
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-6) return { x: 0, y: 0, z: 0, w: 1 };
+    forward.normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), forward);
+    return { x: q.x, y: q.y, z: q.z, w: q.w };
+  }
 
   animate = () => {
     requestAnimationFrame(this.animate);
 
-    this.map.animate(this.players[this.id] ? this.players[this.id].position : { x: 0, y: 0, z: 0 });
+    this.updateBroadcastCamera();
+    this.map.animate(this.controlKey && this.players[this.controlKey] ? this.players[this.controlKey].position : { x: 0, y: 0, z: 0 });
 
     this.renderer.render(this.scene, this.camera);
-    if (this.cssRenderer) {
-      this.cssRenderer.render(this.scene, this.camera);
-    }
   };
 }

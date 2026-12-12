@@ -20,9 +20,8 @@ RUN npm rebuild sqlite3 --build-from-source
 
 COPY . .
 
-# redshoeson istemcisini derle
-RUN cd redshoeson && \
-    npm install && \
+# redshoeson istemcisini derle ve dist/ klasörünü oluştur
+RUN npm --prefix redshoeson install && \
     npm run build
 
 EXPOSE 4000

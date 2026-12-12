@@ -3,7 +3,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 const config: CapacitorConfig = {
   appId: 'com.cundai.app',
   appName: 'VideoMeet3DFootball',
-  webDir: 'public',
+  webDir: 'dist',
   server: {
     androidScheme: 'https',
     cleartext: true,

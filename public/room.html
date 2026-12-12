@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Video Odası - Red Shoe Football</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous" />
+    <link rel="stylesheet" href="purple-noir.css" />
+    <script src="js/config.js"></script>
+    <script src="js/api.js"></script>
+    <script>
+      // Read the room id from room.html?id=<roomId>. The display name comes from the saved account settings.
+      var params = new URLSearchParams(location.search);
+      var roomID = params.get('id') || 'lobby';
+      var defaultNickname = Auth.displayName() || 'Kullanıcı';
+    </script>
+    <script src="https://unpkg.com/peerjs@1.3.1/dist/peerjs.min.js" defer></script>
+    <script src="add-ons.js" defer></script>
+  </head>
+  <body class="pn-page pn-room">
+    <header class="pn-topbar">
+      <div class="container-fluid px-4">
+        <div class="row align-items-center">
+          <div class="col-md-6 mb-3 mb-md-0">
+            <h2 class="pn-title mb-2"><i class="fas fa-video me-2"></i>Oda: <span id="roomTitle"></span></h2>
+            <div class="d-flex align-items-center gap-2">
+              <span class="pn-subtitle">Durumunuz:</span>
+              <span id="roleBadge" class="badge bg-secondary fs-5"><i class="fas fa-spinner fa-spin me-1"></i>Kontrol ediliyor...</span>
+            </div>
+          </div>
+          <div class="col-md-6 text-md-end">
+            <a href="#" id="leaveRoomBtn" class="btn pn-btn-ghost" onclick="leaveRoom(); return false;"><i class="fas fa-door-open me-1"></i>Odayı Terk Et</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container-fluid px-4 my-4">
+      <div id="mediaAlert" class="alert alert-info alert-dismissible fade show d-none fs-5" role="alert">
+        <span id="mediaAlertText"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Kapat"></button>
+      </div>
+
+      <div class="row g-4">
+        <div class="col-lg-9 col-md-8">
+          <div class="pn-card p-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom pb-3 mb-3 gap-2">
+              <h3 class="fw-bold mb-0"><i class="fas fa-desktop me-2"></i>Yayınlar &amp; Katılımcılar</h3>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <button id="toggleMicBtn" class="btn pn-btn-ghost" onclick="toggleMic()" title="Mikrofonu Aç/Kapat">
+                  <i class="fas fa-microphone me-1"></i> Sesi Kapat
+                </button>
+                <button id="toggleCamBtn" class="btn pn-btn" onclick="toggleCamera()" title="Kamerayı Aç/Kapat">
+                  <i class="fas fa-video me-1"></i> Kamerayı Aç
+                </button>
+                <button id="switchCamBtn" class="btn pn-btn-ghost d-none" onclick="switchCamera()" title="Ön veya Arka Kameraya Geç">
+                  <i class="fas fa-sync-alt me-1"></i> Ön / Arka Kamera
+                </button>
+                <select id="cameraSelect" class="form-select d-none" style="width: auto;" onchange="selectCameraDevice(this.value)" title="Kamera Cihazı Seçin"></select>
+              </div>
+            </div>
+
+            <div class="row flex-wrap row-videos g-3" id="videoDiv"></div>
+          </div>
+        </div>
+
+        <div class="col-lg-3 col-md-4">
+          <div class="pn-card p-4">
+            <h4 class="fw-bold mb-3">
+              <i class="fas fa-users me-2"></i>Odadakiler (<span id="participantCount">0</span>)
+            </h4>
+            <ul class="list-group list-group-flush overflow-auto" style="max-height: 420px;" id="participantsList">
+              <li class="list-group-item pn-subtitle">Yükleniyor...</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      document.getElementById('roomTitle').textContent = roomID;
+    </script>
+    <script src="class.js" charset="utf-8"></script>
+  </body>
+</html>

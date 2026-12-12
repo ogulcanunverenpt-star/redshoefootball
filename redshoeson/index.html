@@ -175,39 +175,6 @@
         pointer-events: auto;
       }
 
-      #camera-joystick-container {
-        position: relative;
-        width: 110px;
-        height: 110px;
-        pointer-events: auto;
-        touch-action: none;
-      }
-
-      #camera-joystick-base {
-        width: 100px;
-        height: 100px;
-        border-radius: 50%;
-        background: rgba(255, 255, 255, 0.18);
-        border: 2px solid rgba(255, 255, 0, 0.7);
-        box-shadow: 0 0 12px rgba(255, 255, 0, 0.5);
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        backdrop-filter: blur(4px);
-      }
-
-      #camera-joystick-thumb {
-        width: 42px;
-        height: 42px;
-        border-radius: 50%;
-        background: rgba(255, 235, 0, 0.85);
-        border: 2px solid #ffffff;
-        box-shadow: 0 0 10px rgba(255, 235, 0, 0.8);
-        position: absolute;
-        transition: transform 0.04s ease-out;
-      }
-
       #ps-button-diamond {
         position: relative;
         width: 140px;
@@ -233,6 +200,7 @@
         justify-content: center;
         box-shadow: 0 4px 10px rgba(0,0,0,0.6);
         backdrop-filter: blur(4px);
+        opacity: 0.45;
         touch-action: manipulation;
         user-select: none;
         -webkit-user-select: none;
@@ -261,6 +229,26 @@
         background: rgba(0, 140, 255, 0.9);
       }
 
+      .sprint-btn {
+        padding: 10px 26px;
+        border-radius: 10px;
+        border: 2px solid #ffff00;
+        background: rgba(11, 15, 25, 0.85);
+        color: #ffff00;
+        font-family: "Inter", sans-serif;
+        font-weight: bold;
+        font-size: 16px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.6);
+        opacity: 0.45;
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      .sprint-btn:active {
+        background: rgba(255, 255, 0, 0.35);
+      }
+
       .ps-square {
         top: 46px;
         left: 0;
@@ -270,6 +258,79 @@
       .ps-btn:active {
         transform: scale(0.88);
         opacity: 0.8;
+      }
+
+      .control-row {
+        display: flex;
+        gap: 10px;
+      }
+
+      .switch-btn {
+        border-color: #ffffff;
+        color: #ffffff;
+        background: rgba(11, 15, 25, 0.85);
+      }
+
+      .switch-btn:active {
+        background: rgba(255, 255, 255, 0.3);
+      }
+
+      #rotate-hint {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 30000;
+        background: #0b0505;
+        color: #fff;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 20px;
+        font-family: 'Inter', system-ui, sans-serif;
+      }
+
+      /* Phones held upright during a match: ask for landscape (iOS cannot lock orientation itself). */
+      @media (orientation: portrait) and (max-width: 900px) {
+        body.in-game #rotate-hint {
+          display: flex;
+        }
+      }
+
+      /* Short landscape phones: shrink the action buttons so the pitch stays visible. */
+      @media (max-height: 500px) {
+        #ps-button-diamond {
+          width: 112px;
+          height: 112px;
+        }
+
+        .ps-btn {
+          width: 40px;
+          height: 40px;
+          font-size: 15px;
+        }
+
+        .ps-triangle,
+        .ps-cross {
+          left: 36px;
+        }
+
+        .ps-circle,
+        .ps-square {
+          top: 36px;
+        }
+
+        .ps-circle {
+          right: 0;
+        }
+
+        .ps-square {
+          left: 0;
+        }
+
+        .sprint-btn {
+          padding: 8px 14px;
+          font-size: 14px;
+        }
       }
     </style>
   </head>
@@ -299,7 +360,7 @@
           <i class="fas fa-play me-2"></i> Sunucuya & Sahaya Bağlan
         </button>
 
-        <a href="/meet" style="display:block; width:100%; padding:11px; background:rgba(59, 130, 246, 0.2); color:#3b82f6; font-weight:bold; font-size:14px; border:1px solid #3b82f6; border-radius:8px; text-decoration:none; box-sizing:border-box;">
+        <a href="../meet.html" style="display:block; width:100%; padding:11px; background:rgba(59, 130, 246, 0.2); color:#3b82f6; font-weight:bold; font-size:14px; border:1px solid #3b82f6; border-radius:8px; text-decoration:none; box-sizing:border-box;">
           <i class="fas fa-video me-2"></i> Lobiye Dön
         </a>
       </div>
@@ -312,12 +373,7 @@
         <span id="game-mic-status">Sesi Kapat</span>
       </button>
 
-      <button id="game-screenshare-btn" onclick="startPeerScreenShare()" style="padding:10px 18px; background:rgba(11, 15, 25, 0.85); color:#00ff9b; border:2px solid #00ff9b; border-radius:8px; font-family:'Inter',sans-serif; font-weight:bold; cursor:pointer; display:none; align-items:center; gap:8px; backdrop-filter:blur(6px);">
-        <i class="fas fa-desktop"></i>
-        <span>Ekran Paylaşımı</span>
-      </button>
-
-      <a href="/meet" style="padding:10px 18px; background:rgba(11, 15, 25, 0.85); color:#3b82f6; border:2px solid #3b82f6; border-radius:8px; font-family:'Inter',sans-serif; font-weight:bold; text-decoration:none; display:flex; align-items:center; gap:8px; backdrop-filter:blur(6px);">
+      <a href="../meet.html" style="padding:10px 18px; background:rgba(11, 15, 25, 0.85); color:#3b82f6; border:2px solid #3b82f6; border-radius:8px; font-family:'Inter',sans-serif; font-weight:bold; text-decoration:none; display:flex; align-items:center; gap:8px; backdrop-filter:blur(6px);">
         <i class="fas fa-video"></i>
         <span>Lobiye Dön</span>
       </a>
@@ -350,12 +406,6 @@
       </div>
 
       <div id="right-controls-cluster">
-        <div id="camera-joystick-container">
-          <div id="camera-joystick-base">
-            <div id="camera-joystick-thumb"></div>
-          </div>
-        </div>
-
         <div id="ps-button-diamond">
           <button id="btn-triangle" class="ps-btn ps-triangle">
             Δ
@@ -374,6 +424,18 @@
             <span>ORTA</span>
           </button>
         </div>
+        <div class="control-row">
+          <button id="btn-switch" class="sprint-btn switch-btn">Q · OYUNCU</button>
+          <button id="btn-tackle" class="sprint-btn tackle-btn">F · MARKAJ</button>
+          <button id="btn-sprint" class="sprint-btn">KOŞ</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="rotate-hint">
+      <div>
+        <i class="fas fa-mobile-screen-button" style="font-size:48px; color:#00ff9b; transform:rotate(90deg); display:block; margin-bottom:18px;"></i>
+        <p style="font-size:18px; font-weight:bold; margin:0;">Maç için telefonunu yatay çevir</p>
       </div>
     </div>
   </body>

@@ -5,12 +5,16 @@ import * as THREE from "three";
 declare const Peer: any;
 
 const urlParams = new URLSearchParams(window.location.search);
-const defaultServer = window.location.origin;
+// Web: the game is served by the API server at the same origin.
+// Native (Capacitor): there is no API origin, so use the configured API host.
+const isNative = window.location.protocol === 'capacitor:' || window.location.protocol === 'file:';
+const defaultServer = isNative ? (localStorage.getItem('apiBase') || 'https://gamebler.xyz') : window.location.origin;
 const customServer = urlParams.get('server') || localStorage.getItem('customServerUrl') || defaultServer;
 
 // Connect Socket.IO directly to HTTP/HTTPS server
 const socket = io(customServer, {
   transports: ['polling', 'websocket'],
+  query: { matchToken: urlParams.get('matchToken') || '' },
   extraHeaders: {
     "ngrok-skip-browser-warning": "true"
   }
@@ -24,8 +28,6 @@ export interface Quaternion {
 }
 
 let activeGame: Game | null = null;
-let currentYaw = 0;
-let currentPitch = 0;
 
 const keysPressed: { [key: string]: boolean } = {};
 
@@ -39,39 +41,18 @@ function setScores(score: [number, number]) {
   }
 }
 
-// --- PC Mouse Look Controls (Pointer Lock & Free Mouse Movement) ---
-function setupMouseLookControls() {
-  document.body.addEventListener("click", (e) => {
-    const target = e.target as HTMLElement;
-    if (target && (target.tagName === "CANVAS" || target === document.body)) {
-      if (!document.pointerLockElement) {
-        document.body.requestPointerLock();
-      }
-    }
-  });
-
-  document.addEventListener("mousemove", (e) => {
-    const movementX = e.movementX || 0;
-    const movementY = e.movementY || 0;
-
-    if (movementX === 0 && movementY === 0) return;
-
-    const sensitivity = 0.0025;
-    currentYaw -= movementX * sensitivity;
-    currentPitch -= movementY * sensitivity;
-
-    currentPitch = Math.max(-Math.PI / 2.3, Math.min(Math.PI / 2.3, currentPitch));
-
-    const euler = new THREE.Euler(currentPitch, currentYaw, 0, "YXZ");
-    const q = new THREE.Quaternion().setFromEuler(euler);
-
-    socket.emit("set looking", { x: q.x, y: q.y, z: q.z, w: q.w });
-
-    if (activeGame) {
-      activeGame.camera.quaternion.copy(q);
-    }
-  });
+// The camera is a fixed broadcast view, so movement keys are camera-relative. The server rotates
+// input by each player's `looking`, so we send the camera's horizontal forward direction as `looking`.
+let lastLookSent: Quaternion | null = null;
+function syncLookToCamera() {
+  if (!activeGame) return;
+  const q = activeGame.getCameraLookQuaternion();
+  const prev = lastLookSent;
+  if (prev && Math.abs(prev.x - q.x) + Math.abs(prev.y - q.y) + Math.abs(prev.z - q.z) + Math.abs(prev.w - q.w) < 1e-4) return;
+  lastLookSent = q;
+  socket.emit("set looking", q);
 }
+setInterval(syncLookToCamera, 50);
 
 // --- Left Movement Analog Touch Joystick ---
 function setupMoveTouchJoystick() {
@@ -167,84 +148,6 @@ function setupMoveTouchJoystick() {
   window.addEventListener("touchcancel", handleTouchEnd, { passive: false });
 }
 
-// --- Right Camera Angle Touch Joystick ---
-function setupCameraTouchJoystick() {
-  const container = document.getElementById("camera-joystick-container");
-  const thumb = document.getElementById("camera-joystick-thumb");
-  if (!container || !thumb) return;
-
-  let activeTouchId: number | null = null;
-  let centerX = 0, centerY = 0;
-  const maxRadius = 38;
-
-  const updateCameraOrientation = (clientX: number, clientY: number) => {
-    let dx = clientX - centerX;
-    let dy = clientY - centerY;
-    const distance = Math.hypot(dx, dy);
-
-    if (distance > maxRadius) {
-      dx = (dx / distance) * maxRadius;
-      dy = (dy / distance) * maxRadius;
-    }
-
-    thumb.style.transform = `translate(${dx}px, ${dy}px)`;
-
-    const speed = 0.035;
-    currentYaw -= (dx / maxRadius) * speed;
-    currentPitch -= (dy / maxRadius) * speed;
-
-    currentPitch = Math.max(-Math.PI / 2.3, Math.min(Math.PI / 2.3, currentPitch));
-
-    const euler = new THREE.Euler(currentPitch, currentYaw, 0, "YXZ");
-    const q = new THREE.Quaternion().setFromEuler(euler);
-
-    socket.emit("set looking", { x: q.x, y: q.y, z: q.z, w: q.w });
-
-    if (activeGame) {
-      activeGame.camera.quaternion.copy(q);
-    }
-  };
-
-  const handleTouchStart = (e: TouchEvent) => {
-    e.preventDefault();
-    if (activeTouchId !== null) return;
-    const touch = e.changedTouches[0];
-    activeTouchId = touch.identifier;
-
-    const rect = container.getBoundingClientRect();
-    centerX = rect.left + rect.width / 2;
-    centerY = rect.top + rect.height / 2;
-    updateCameraOrientation(touch.clientX, touch.clientY);
-  };
-
-  const handleTouchMove = (e: TouchEvent) => {
-    e.preventDefault();
-    if (activeTouchId === null) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === activeTouchId) {
-        updateCameraOrientation(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
-        break;
-      }
-    }
-  };
-
-  const handleTouchEnd = (e: TouchEvent) => {
-    if (activeTouchId === null) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === activeTouchId) {
-        activeTouchId = null;
-        thumb.style.transform = `translate(0px, 0px)`;
-        break;
-      }
-    }
-  };
-
-  container.addEventListener("touchstart", handleTouchStart, { passive: false });
-  window.addEventListener("touchmove", handleTouchMove, { passive: false });
-  window.addEventListener("touchend", handleTouchEnd, { passive: false });
-  window.addEventListener("touchcancel", handleTouchEnd, { passive: false });
-}
-
 // --- Action Power Charge System ---
 let powerChargeTimer: number | null = null;
 let currentActionPower = 0;
@@ -280,18 +183,20 @@ function startActionCharging(actionType: string) {
 }
 
 function releaseAndExecuteAction(actionType: string) {
-  if (powerChargeTimer !== null) {
-    clearInterval(powerChargeTimer);
-    powerChargeTimer = null;
-  }
+  // Only the action that started the charge may release it; other releases (second key, stray mouseup) are ignored.
+  if (powerChargeTimer === null || activeActionType !== actionType) return;
+  clearInterval(powerChargeTimer);
+  powerChargeTimer = null;
 
   const powerMeterContainer = document.getElementById("power-meter-container");
   if (powerMeterContainer) powerMeterContainer.style.display = "none";
 
+  // Sol/sağ ok tuşu basılıyken vuruş eğim (spin) alır.
+  const curve = (keysPressed["ArrowLeft"] ? 1 : 0) - (keysPressed["ArrowRight"] ? 1 : 0);
   socket.emit("kick_action", {
     type: actionType,
     power: Math.max(20, currentActionPower),
-    curve: 0
+    curve,
   });
 
   if (activeGame) {
@@ -328,6 +233,59 @@ function setupPlayStationActionButtons() {
   bindPowerButton("btn-cross", "tap");
   bindPowerButton("btn-triangle", "through_pass");
   bindPowerButton("btn-square", "cross");
+
+  const sprintBtn = document.getElementById("btn-sprint");
+  if (sprintBtn) {
+    const sprintDown = (e: Event) => {
+      e.preventDefault();
+      socket.emit("input down", "sprint");
+    };
+    const sprintUp = (e: Event) => {
+      e.preventDefault();
+      socket.emit("input up", "sprint");
+    };
+    sprintBtn.addEventListener("touchstart", sprintDown, { passive: false });
+    sprintBtn.addEventListener("touchend", sprintUp, { passive: false });
+    sprintBtn.addEventListener("mousedown", sprintDown);
+    sprintBtn.addEventListener("mouseup", sprintUp);
+    sprintBtn.addEventListener("mouseleave", sprintUp);
+  }
+
+  // Touch equivalent of the F key: tackle (markaj) the ball carrier.
+  const tackleBtn = document.getElementById("btn-tackle");
+  if (tackleBtn) {
+    const tackle = (e: Event) => {
+      e.preventDefault();
+      socket.emit("tackle");
+    };
+    tackleBtn.addEventListener("touchstart", tackle, { passive: false });
+    tackleBtn.addEventListener("mousedown", tackle);
+  }
+
+  // Touch equivalent of the Q key: switch the controlled player to the one nearest the ball.
+  const switchBtn = document.getElementById("btn-switch");
+  if (switchBtn) {
+    const switchPlayer = (e: Event) => {
+      e.preventDefault();
+      socket.emit("switch_player");
+    };
+    switchBtn.addEventListener("touchstart", switchPlayer, { passive: false });
+    switchBtn.addEventListener("mousedown", switchPlayer);
+  }
+}
+
+// Phones should play in landscape. Android browsers allow orientation lock only in fullscreen,
+// and the request must come from a user gesture (the "join" click). iOS Safari ignores it,
+// so index.html shows a rotate hint in portrait as a fallback.
+async function enterLandscape() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    }
+    await (screen.orientation as any)?.lock?.("landscape");
+  } catch {
+    // Not supported on this device or browser; the rotate hint covers it.
+  }
 }
 
 socket.on("start", ({ id, players, score, team }) => {
@@ -346,13 +304,9 @@ socket.on("start", ({ id, players, score, team }) => {
   if (activeGame) {
     activeGame.reconnect(id, players);
   } else {
-    activeGame = new Game(id, players, (quaternion: Quaternion) => {
-      socket.emit("set looking", quaternion);
-    });
+    activeGame = new Game(id, players);
 
-    setupMouseLookControls();
     setupMoveTouchJoystick();
-    setupCameraTouchJoystick();
     setupPlayStationActionButtons();
   }
 });
@@ -366,20 +320,17 @@ socket.on("update clock", (time) => {
   }
 });
 
-socket.on("player joined", ({ id, state: { position, username }, team }) => {
-  if (activeGame) activeGame.playerJoined(id, position, team, username);
-});
-
-socket.on("player left", (id) => {
-  if (activeGame) activeGame.playerLeft(id);
-});
-
 socket.on("action", ({ id, type }) => {
   if (activeGame) activeGame.playAction(id, type);
 });
 
 socket.on("speaking_update", ({ id, isSpeaking }) => {
   if (activeGame) activeGame.setPlayerSpeaking(id, isSpeaking);
+});
+
+socket.on("match_ended", ({ reason }) => {
+  alert(reason === "player_left" ? "Rakip maçtan ayrıldı. Lobiye dönülüyor." : "Maç sona erdi. Lobiye dönülüyor.");
+  window.location.href = "../lobby.html";
 });
 
 socket.on("goal", ({ score }) => {
@@ -396,77 +347,60 @@ socket.on("tick", (players, ball) => {
 });
 
 // PC Keyboard Controls
+// Arrows move (camera-relative), W/A/S/D are actions (through pass / cross / pass / shot; hold to charge), E or Shift sprint.
+const heldActionKeys = new Set<string>();
+const keyActions: { [key: string]: string } = {
+  w: "through_pass",
+  s: "tap",
+  d: "boot",
+  a: "cross",
+};
+const moveKeys: { [key: string]: string } = {
+  ArrowUp: "forward",
+  ArrowLeft: "left",
+  ArrowDown: "backward",
+  ArrowRight: "right",
+};
+const isTextField = (target: EventTarget | null) =>
+  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+
 document.addEventListener("keydown", (e) => {
+  if (isTextField(e.target)) return;
   const key = e.key;
+  const lower = key.toLowerCase();
   keysPressed[key] = true;
 
-  switch (key) {
-    case "w":
-    case "W":
-    case "ArrowUp":
-      socket.emit("input down", "forward");
-      break;
-
-    case "a":
-    case "A":
-    case "ArrowLeft":
-      socket.emit("input down", "left");
-      break;
-
-    case "s":
-    case "S":
-    case "ArrowDown":
-      socket.emit("input down", "backward");
-      break;
-
-    case "d":
-    case "D":
-    case "ArrowRight":
-      socket.emit("input down", "right");
-      break;
-
-    case "Shift":
-      socket.emit("input down", "sprint");
-      break;
-
-    case " ":
-      socket.emit("jump");
-      break;
+  if (moveKeys[key]) {
+    socket.emit("input down", moveKeys[key]);
+  } else if (lower === "q") {
+    if (!e.repeat) socket.emit("switch_player");
+  } else if (lower === "f") {
+    if (!e.repeat) socket.emit("tackle");
+  } else if (lower === "e" || key === "Shift") {
+    socket.emit("input down", "sprint");
+  } else if (keyActions[lower]) {
+    if (!e.repeat && !heldActionKeys.has(lower)) {
+      heldActionKeys.add(lower);
+      startActionCharging(keyActions[lower]);
+    }
+  } else if (key === " ") {
+    socket.emit("jump");
   }
 });
 
 document.addEventListener("keyup", (e) => {
+  if (isTextField(e.target)) return;
   const key = e.key;
+  const lower = key.toLowerCase();
   keysPressed[key] = false;
 
-  switch (key) {
-    case "w":
-    case "W":
-    case "ArrowUp":
-      socket.emit("input up", "forward");
-      break;
-
-    case "a":
-    case "A":
-    case "ArrowLeft":
-      socket.emit("input up", "left");
-      break;
-
-    case "s":
-    case "S":
-    case "ArrowDown":
-      socket.emit("input up", "backward");
-      break;
-
-    case "d":
-    case "D":
-    case "ArrowRight":
-      socket.emit("input up", "right");
-      break;
-
-    case "Shift":
-      socket.emit("input up", "sprint");
-      break;
+  if (moveKeys[key]) {
+    socket.emit("input up", moveKeys[key]);
+  } else if (lower === "e" || key === "Shift") {
+    socket.emit("input up", "sprint");
+  } else if (keyActions[lower] && heldActionKeys.has(lower)) {
+    heldActionKeys.delete(lower);
+    releaseAndExecuteAction(keyActions[lower]);
   }
 });
 
@@ -518,7 +452,6 @@ function setupInGameButtons() {
   const micBtn = document.getElementById("game-mic-btn");
   const micIcon = document.getElementById("game-mic-icon");
   const micStatus = document.getElementById("game-mic-status");
-  const screenBtn = document.getElementById("game-screenshare-btn");
 
   if (micBtn) {
     micBtn.style.display = "flex";
@@ -533,94 +466,16 @@ function setupInGameButtons() {
       micBtn.style.color = isGameMicMuted ? "#ff3355" : "#00ff9b";
     });
   }
-
-  if (screenBtn) {
-    screenBtn.style.display = "flex";
-  }
 }
-
-async function startPeerScreenShare() {
-  console.log("Starting Screen Share for Web / Android...");
-
-  if ((window as any).Capacitor && (window as any).Capacitor.isNativePlatform()) {
-    try {
-      const { ScreenShare } = (window as any).Capacitor.Plugins;
-      if (ScreenShare) {
-        await ScreenShare.startScreenShare({ rtspUrl: "rtsp://localhost:8554/live" });
-        alert("Android Ekran Paylaşımı Servisi Başlatıldı!");
-        return;
-      }
-    } catch (e: any) {
-      console.warn("Capacitor ScreenShare plugin error:", e);
-      alert("Android Ekran Paylaşımı Başlatılamadı: " + (e.message || e));
-      return;
-    }
-  }
-
-  if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
-    try {
-      const screenStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: true
-      });
-
-      console.log("Web Screen Share stream obtained successfully.");
-
-      const videoElem = document.createElement("video");
-      videoElem.srcObject = screenStream;
-      videoElem.autoplay = true;
-      videoElem.playsInline = true;
-      videoElem.muted = true;
-      videoElem.play().catch(e => console.warn("Video play error:", e));
-
-      if (activeGame) {
-        activeGame.setBillboardElement(0, videoElem);
-      }
-
-      peerCalls.forEach((_call, remotePeerId) => {
-        if (peer) {
-          peer.call(remotePeerId, screenStream, {
-            metadata: { type: "screenshare" }
-          });
-        }
-      });
-
-      alert("Ekran Paylaşımı Başlatıldı ve Stadyum Panosuna Yansıtıldı!");
-
-      if (screenStream.getVideoTracks()[0]) {
-        screenStream.getVideoTracks()[0].onended = () => {
-          console.log("Screen share stopped by user.");
-        };
-      }
-
-    } catch (err: any) {
-      console.error("Screen Share error:", err);
-      alert("Ekran Paylaşımı İzni Alınamadı veya İptal Edildi: " + err.message);
-    }
-  } else {
-    if ((window as any).Capacitor) {
-      try {
-        const { ScreenShare } = (window as any).Capacitor.Plugins;
-        if (ScreenShare) {
-          await ScreenShare.startScreenShare({ rtspUrl: "rtsp://localhost:8554/live" });
-          alert("Android Ekran Paylaşımı Servisi Başlatıldı!");
-          return;
-        }
-      } catch (e) {}
-    }
-    alert("Cihazınızda / Tarayıcınızda getDisplayMedia desteklenmiyor.");
-  }
-}
-
-(window as any).startPeerScreenShare = startPeerScreenShare;
 
 function initPeerJSVoiceChat(username: string, roomId: string) {
   gameIdentity = { username, roomId };
   socket.emit("set username", username);
 
-  let peerHost = window.location.hostname || 'localhost';
-  let peerPort = window.location.port ? parseInt(window.location.port) : (window.location.protocol === 'https:' ? 443 : 4000);
-  let peerSecure = window.location.protocol === 'https:';
+  const apiUrl = new URL(customServer);
+  let peerHost = apiUrl.hostname || 'localhost';
+  let peerSecure = apiUrl.protocol === 'https:';
+  let peerPort = apiUrl.port ? parseInt(apiUrl.port) : (peerSecure ? 443 : 80);
 
   const savedServer = urlParams.get('server') || localStorage.getItem('customServerUrl');
   if (savedServer) {
@@ -668,33 +523,15 @@ function initPeerJSVoiceChat(username: string, roomId: string) {
       console.log("Incoming PeerJS call from peer:", call.peer);
       peerCalls.set(call.peer, call);
 
-      const isScreenShare = call.metadata && call.metadata.type === "screenshare";
-
-      if (isScreenShare) {
-        call.answer();
-      } else if (localAudioStream) {
+      if (localAudioStream) {
         call.answer(localAudioStream);
       } else {
         call.answer();
       }
 
       call.on('stream', (remoteStream: MediaStream) => {
-        if (isScreenShare || (remoteStream.getVideoTracks && remoteStream.getVideoTracks().length > 0)) {
-          console.log("Remote Screen Share Stream received on Billboard 1!");
-          const videoElem = document.createElement("video");
-          videoElem.srcObject = remoteStream;
-          videoElem.autoplay = true;
-          videoElem.playsInline = true;
-          videoElem.muted = false;
-          videoElem.play().catch(e => console.warn("Remote screen play error:", e));
-
-          if (activeGame) {
-            activeGame.setBillboardElement(0, videoElem);
-          }
-        } else {
-          console.log("Remote voice stream received from peer:", call.peer);
-          playRemoteAudioStream(call.peer, remoteStream);
-        }
+        console.log("Remote voice stream received from peer:", call.peer);
+        playRemoteAudioStream(call.peer, remoteStream);
       });
 
       call.on('close', () => {
@@ -831,10 +668,16 @@ window.addEventListener("DOMContentLoaded", () => {
   const roomInput = document.getElementById("gameroom-input") as HTMLInputElement;
   const modal = document.getElementById("name-modal");
 
-  const prefilledNickname = urlParams.get('nickname') || localStorage.getItem('userNickname') || "";
+  const storedNickname = localStorage.getItem('userNickname') || "";
+  const prefilledNickname = urlParams.get('nickname') || storedNickname;
   const prefilledRoom = urlParams.get('room') || "saha-1";
 
   if (input && prefilledNickname) input.value = prefilledNickname;
+  // The display name is managed on the web settings page, so it is read-only once it has been saved.
+  if (input && storedNickname) {
+    input.readOnly = true;
+    input.title = "Adını Ayarlar sayfasından değiştirebilirsin";
+  }
   if (roomInput && prefilledRoom) roomInput.value = prefilledRoom;
   if (serverInput) serverInput.value = customServer;
 
@@ -844,6 +687,8 @@ window.addEventListener("DOMContentLoaded", () => {
 
     localStorage.setItem('userNickname', username);
     if (modal) modal.style.display = "none";
+    document.body.classList.add("in-game");
+    void enterLandscape();
     setupInGameButtons();
 
     initPeerJSVoiceChat(username, gameRoomId);

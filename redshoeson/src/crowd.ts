@@ -1,20 +1,26 @@
 import * as THREE from "three";
+import { PITCH_HALF_LENGTH, PITCH_HALF_WIDTH } from "./pitch";
+
+// Spectator ring sits outside the pitch: 8 m beyond the touchlines and 8 m beyond the goal lines.
+const RING_HALF_X = PITCH_HALF_WIDTH + 8;
+const RING_HALF_Z = PITCH_HALF_LENGTH + 8;
+const SPACING = 6;
 
 export class Crowd extends THREE.Scene {
   constructor() {
     super();
-    let x = -18;
-    let z = -25;
+    let x = -RING_HALF_X;
+    let z = -RING_HALF_Z;
 
     //for loop for each side of the pitch
-    for (; x < 18; x += 6) {
+    for (; x < RING_HALF_X; x += SPACING) {
       let spectator = new Spectator(x, z);
       spectator.position.x = x + Math.random() * 5;
       spectator.position.z = z;
       this.add(spectator);
     }
 
-    for (; z < 25; z += 6) {
+    for (; z < RING_HALF_Z; z += SPACING) {
       let spectator = new Spectator(x, z);
       spectator.position.x = x;
       spectator.position.z = z + Math.random() * 5;
@@ -22,14 +28,14 @@ export class Crowd extends THREE.Scene {
       this.add(spectator);
     }
 
-    for (; x > -18; x -= 6) {
+    for (; x > -RING_HALF_X; x -= SPACING) {
       let spectator = new Spectator(x, z);
       spectator.position.x = x + Math.random() * 5;
       spectator.position.z = z;
       this.add(spectator);
     }
 
-    for (; z > -25; z -= 6) {
+    for (; z > -RING_HALF_Z; z -= SPACING) {
       let spectator = new Spectator(x, z);
       spectator.position.x = x;
       spectator.position.z = z + Math.random() * 5;
